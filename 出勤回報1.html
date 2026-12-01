@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>出勤回報</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: #f2f4f7; color: #222;
+  }
+  h1 { font-size: 20px; margin: 0 0 12px; text-align: center; }
+  .card { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .lists { display: flex; gap: 10px; }
+  .list-box { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .list-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; text-align: center; color: #555; }
+  .list {
+    border: 1px solid #ccd3dd; border-radius: 8px; height: 220px; overflow-y: auto; background: #fff;
+  }
+  .item {
+    padding: 10px 8px; font-size: 15px; border-bottom: 1px solid #eef1f5; cursor: pointer; user-select: none;
+    word-break: break-all;
+  }
+  .item:last-child { border-bottom: none; }
+  .item.selected { background: #2f7cf6; color: #fff; }
+  .item.disabled { color: #aab2bd; cursor: not-allowed; }
+  .hint { font-size: 12px; color: #888; margin-top: 6px; text-align: center; }
+  .empty { padding: 10px; color: #aaa; font-size: 13px; text-align: center; }
+  textarea {
+    width: 100%; height: 200px; font-size: 16px; padding: 10px; border: 1px solid #ccd3dd;
+    border-radius: 8px; resize: vertical; font-family: inherit; line-height: 1.6;
+  }
+  .buttons { display: flex; gap: 8px; }
+  button {
+    flex: 1; padding: 12px 0; font-size: 16px; border: none; border-radius: 8px;
+    background: #2f7cf6; color: #fff; cursor: pointer;
+  }
+  button:active { opacity: .8; }
+  button.secondary { background: #7b8794; }
+  .toast {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.75); color: #fff; padding: 10px 18px; border-radius: 8px;
+    font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<h1>出勤回報</h1>
+
+<div class="card">
+  <textarea id="output" placeholder="台中出勤回報"></textarea>
+  <div class="buttons" style="margin-top:10px">
+    <button class="secondary" onclick="resetAll()">重新整理</button>
+    <button onclick="confirmSelection()">確定</button>
+    <button onclick="copyOutput()">複製到剪貼簿</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="lists">
+    <div class="list-box">
+      <div class="list-title">左列表（單選）</div>
+      <div class="list" id="leftList"></div>
+    </div>
+    <div class="list-box">
+      <div class="list-title">右列表（複選）</div>
+      <div class="list" id="rightList"></div>
+    </div>
+  </div>
+  <div class="hint">請先在左列選取項目，才能選右列</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // 左列表與右列表的初始資料，可自行修改
+ // const LEFT_ITEMS = ["項目A", "項目B", "項目C", "項目D"];
+ // const RIGHT_ITEMS = ["item1", "item2", "item3", "item4", "item5", "item6"];
+const LEFT_ITEMS = [
+  "台中辦公室",
+  "AUO L6A",
+  "AUO L7A",
+  "AUO L7B",
+  "AUO L8A",
+  "AUO L8B",
+  "AUO L6B",
+  "AUO L5D",
+  "中科台積",
+  "中科矽品",
+  "彰化矽品",
+  "虎尾矽品",
+  "雲林福懋",
+  "新竹辦公室",
+  "台南辦公室",
+  "后里美光",
+  "竹南群創",
+  "夜勤換休",
+  "請休",
+  "新竹聯穎",
+  "相原科技",
+  "南茂科技",
+  "信越化學",
+  "中國醫健檢",
+  "丙業回訓",
+  "天車回訓"
+];
+
+ const RIGHT_ITEMS = [
+   "張文星",
+   "張正達",
+   "李冠毅",
+   "曾文科",
+   "蕭宇伸",
+   "李宥諭",
+   "鄒政武",
+   "陳虹旭"
+ ];
+ const OUTPUT_TITLE = "台中出勤回報";
+ let leftSelected = null;          // 左列目前選取的項目
+ let rightSelected = new Set();    // 右列目前勾選的項目
+ let rightRemaining = [];          // 右列尚未被移除的項目
+
+ const leftListEl = document.getElementById("leftList");
+  const rightListEl = document.getElementById("rightList");
+  const outputEl = document.getElementById("output");
+
+  function init() {
+    rightRemaining = [...RIGHT_ITEMS];
+    leftSelected = null;
+    rightSelected.clear();
+    outputEl.value = OUTPUT_TITLE;
+    renderLeft();
+    renderRight();
+  }
+
+  function renderLeft() {
+    leftListEl.innerHTML = "";
+    LEFT_ITEMS.forEach(text => {
+      const div = document.createElement("div");
+      div.className = "item" + (leftSelected === text ? " selected" : "");
+      div.textContent = text;
+      div.onclick = () => {
+        leftSelected = text;
+        rightSelected.clear();
+        renderLeft();
+        renderRight();
+      };
+      leftListEl.appendChild(div);
+    });
+  }
+
+  function renderRight() {
+    rightListEl.innerHTML = "";
+    if (rightRemaining.length === 0) {
+      rightListEl.innerHTML = '<div class="empty">沒有可選項目</div>';
+      return;
+    }
+    rightRemaining.forEach(text => {
+      const div = document.createElement("div");
+      const enabled = leftSelected !== null;
+      div.className = "item" + (rightSelected.has(text) ? " selected" : "") + (enabled ? "" : " disabled");
+      div.textContent = text;
+      div.onclick = () => {
+        if (!leftSelected) {
+          showToast("請先選擇左列項目");
+          return;
+        }
+        if (rightSelected.has(text)) rightSelected.delete(text);
+        else rightSelected.add(text);
+        renderRight();
+      };
+      rightListEl.appendChild(div);
+    });
+  }
+
+  function confirmSelection() {
+    if (!leftSelected) {
+      showToast("請先選擇左列項目");
+      return;
+    }
+    if (rightSelected.size === 0) {
+      showToast("請至少選擇一個右列項目");
+      return;
+    }
+    // 依右列原始順序取出已選項目
+    const picked = rightRemaining.filter(t => rightSelected.has(t));
+    const line = `${leftSelected}: ` + picked.map(t => `${t}`).join(" ");
+
+    // 若已有內容則換行接在下一行
+    const current = outputEl.value.replace(/\s+$/, "");
+    outputEl.value = current ? current + "\n" + line : line;
+
+    // 移除已選的右列項目
+    rightRemaining = rightRemaining.filter(t => !rightSelected.has(t));
+    rightSelected.clear();
+    leftSelected = null;
+
+    renderLeft();
+    renderRight();
+    outputEl.scrollTop = outputEl.scrollHeight;
+    showToast("已加入");
+  }
+
+  function resetAll() {
+    init();
+    showToast("已重新整理");
+  }
+
+  function copyOutput() {
+    const text = outputEl.value;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text)
+        .then(() => showToast("已複製到剪貼簿"))
+        .catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    outputEl.focus();
+    outputEl.select();
+    outputEl.setSelectionRange(0, 999999);
+    try {
+      document.execCommand("copy");
+      showToast("已複製到剪貼簿");
+    } catch (e) {
+      showToast("複製失敗，請手動複製");
+    }
+  }
+
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 1500);
+  }
+
+  init();
+</script>
+<script>window.parent.postMessage({ action: "ready" }, "*"); 
+ 
+window.console = new Proxy(console, {
+  get(target, prop) {
+    if (['log', 'warn', 'error'].includes(prop)) {
+      return new Proxy(target[prop], {
+        apply(fn, thisArg, args) {
+          fn.apply(thisArg, args);
+          window.parent.postMessage({ action: 'console', 
+            type: prop, 
+            args: args.map((arg) => {
+              try {
+                return JSON.stringify(arg).replace(/^["']|["']$/g, '');
+              } catch (e) {
+                return arg;
+              }
+            }) 
+          }, '*');
+        }
+      });
+    }
+    return target[prop];
+  }
+});
+</script></body>
+</html>
